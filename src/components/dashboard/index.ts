@@ -2,6 +2,7 @@ export { Sidebar } from './Sidebar';
 export { Header } from './Header';
 export { SectionHeader } from './SectionHeader';
 export { CompactCard } from './CompactCard';
+export { ProductMonthlyTrendSection } from './ProductMonthlyTrendSection';
 export { DailyDetailModal } from './DailyDetailModal';
 export { ResponsiveSortingLog } from './ResponsiveSortingLog';
 export { ResponsiveReasonLog } from './ResponsiveReasonLog';

@@ -37,6 +37,7 @@ import { buildCpBreakdownFromRaw } from '@/lib/build-cp-from-raw';
 import { buildYieldPlanningResult } from '@/lib/product-yield-planning';
 import { formatDateDisplay, normalizeMDate } from '@/lib/utils';
 import { TimelineDateFilter } from '@/components/dashboard/TimelineDateFilter';
+import { ProductMonthlyTrendSection } from '@/components/dashboard/ProductMonthlyTrendSection';
 import type { UnitFilter } from '@/lib/unit-filter';
 
 type AnalysisLayoutMode = 'cards' | 'qty-table';
@@ -703,6 +704,17 @@ export function ProductAnalysisView({
                     </section>
                 )}
             </div>
+
+            {selectedProduct && (
+                <ProductMonthlyTrendSection
+                    product={selectedProduct}
+                    startDate={analysisStartDate}
+                    endDate={analysisEndDate}
+                    unitFilter={unitFilter}
+                    theme={theme}
+                    currentTheme={currentTheme}
+                />
+            )}
 
             {/* Data Log — only visible when a reason is selected */}
             {selectedReason && (

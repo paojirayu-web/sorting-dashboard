@@ -75,10 +75,10 @@ export function Sidebar({ theme, view, isSidebarOpen, onSetView, onClose }: Side
                 <Link
                     {...dashLink("monthly-analysis")}
                     className={itemClass(!onReasons && view === "monthly-analysis")}
-                    title="Monthly Analysis"
+                    title="Glaze Compare"
                 >
                     <TrendingUp size={20} />
-                    {isSidebarOpen && <span className={!onReasons && view === "monthly-analysis" ? "font-semibold" : "font-medium"}>Monthly Analysis</span>}
+                    {isSidebarOpen && <span className={!onReasons && view === "monthly-analysis" ? "font-semibold" : "font-medium"}>Glaze Compare</span>}
                 </Link>
                 <Link
                     {...dashLink("qty-process")}

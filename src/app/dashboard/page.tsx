@@ -2,9 +2,9 @@
 
 import { Suspense, useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { themes, type ThemeName } from "@/lib/themes";
+import { useTheme } from '@/components/ThemeProvider';
 import { formatDateShort, formatProductDescription, normalizeDataRows } from "@/lib/utils";
-import type { DataItem, ProductStats, MonthlyStats, SelectedReason, ViewType, GroupedRow, ReasonLogEntry, ReasonMonthlyEntry, ProductItem, DefectReasonItem, DefectListMode } from "@/types/dashboard";
+import type { DataItem, ProductStats, SelectedReason, ViewType, GroupedRow, ReasonLogEntry, ReasonMonthlyEntry, ProductItem, DefectReasonItem, DefectListMode } from "@/types/dashboard";
 import type { DefectTrendPayload, DefectJobMetricRow } from "@/lib/defect-reason-query";
 import {
     Sidebar,
@@ -12,10 +12,11 @@ import {
     DailyDetailModal,
     OverviewView,
     ProductAnalysisView,
-    MonthlyAnalysisView,
     QtyProcessView,
     SettingsView,
 } from "@/components/dashboard";
+import { GlazeAnalysisView, type GlazeComparePayload } from "@/components/dashboard/views/GlazeAnalysisView";
+import { buildWareOptions, wareMatchesSearch } from "@/lib/ware-glaze";
 import { buildDailyActivityTable } from "@/lib/daily-defects";
 import { isC1SpecialReasonForRecord, isSomboonCpC } from "@/lib/c1-special-reason";
 import { isRejectSubTyp, isScrapSubTyp } from "@/lib/sub-typ";
@@ -35,18 +36,22 @@ import {
     type WwTone,
 } from "@/lib/sort-source";
 import {
+    qtyProcFilterCatalog,
     qtyProcLineMatches,
     qtyProcMixKeys,
-    qtyProcGroupLabels,
-    qtyProcPruneGroups,
     qtyProcRowMatches,
-    pRoundOf,
+    qtyProcSizesSelected,
+    qtyProcSizesQuery,
+    qtyProcCategoryOf,
+    qtyProcCpForScope,
+    QTYPROC_VARIANT_SIZES,
     type QtyProcCpFilter,
+    type QtyProcFamily,
     type QtyProcLineFilter,
     type QtyProcPayload,
     type QtyProcScope,
-    type QtyProcYearFilter,
 } from "@/lib/qtyproc";
+import { getCachedQtyProc, getCachedQtyProcAll, setCachedQtyProc } from "@/lib/qtyproc-client-cache";
 import { dashboardViewHref, parseDashboardView } from "@/lib/dashboard-view";
 
 type DefectTrendCacheEntry = {
@@ -96,8 +101,7 @@ function Dashboard() {
     const QTYPROC_TIMEOUT_MS = 120000;
     // ─── UI State ────────────────────────────────────────────
     const [isSidebarOpen, setSidebarOpen] = useState(false);
-    const [currentTheme, setCurrentTheme] = useState<ThemeName>("dark");
-    const theme = themes[currentTheme];
+    const { currentTheme, setCurrentTheme, theme } = useTheme();
     const searchParams = useSearchParams();
     const router = useRouter();
     const view = parseDashboardView(searchParams.get("view"));
@@ -150,26 +154,32 @@ function Dashboard() {
         return now.toISOString().split('T')[0];
     });
 
-    // ─── Monthly Analysis State ──────────────────────────────
-    const [monthlyStats, setMonthlyStats] = useState<MonthlyStats | null>(null);
-    const [monthlyLoading, setMonthlyLoading] = useState(false);
-    const [monthlyCpFilter, setMonthlyCpFilter] = useState("ALL");
-    const [showMonthlyReject, setShowMonthlyReject] = useState(false);
-    const [monthlyRawData, setMonthlyRawData] = useState<DataItem[]>([]);
+    // ─── Glaze Compare (replaces Monthly Analysis page) ─────
+    const [glazePayload, setGlazePayload] = useState<GlazeComparePayload | null>(null);
+    const [glazeLoading, setGlazeLoading] = useState(false);
+    const [glazeError, setGlazeError] = useState<string | null>(null);
+    const [glazeCpFilter, setGlazeCpFilter] = useState('ALL');
     const [paRawData, setPaRawData] = useState<DataItem[]>([]);
     const [paRawLoading, setPaRawLoading] = useState(false);
 
-    const [qtyProcPayload, setQtyProcPayload] = useState<QtyProcPayload | null>(null);
+    const [qtyProcFamily, setQtyProcFamilyState] = useState<QtyProcFamily>('WW');
+    const [qtyProcPayloads, setQtyProcPayloads] = useState<Partial<Record<QtyProcFamily, QtyProcPayload>>>(getCachedQtyProcAll);
+    const qtyProcPayload = qtyProcPayloads[qtyProcFamily] || null;
+    const qtyProcFamilyRef = useRef(qtyProcFamily);
+    useEffect(() => {
+        qtyProcFamilyRef.current = qtyProcFamily;
+    }, [qtyProcFamily]);
     const [qtyProcLoading, setQtyProcLoading] = useState(false);
     const [qtyProcError, setQtyProcError] = useState<string | null>(null);
-    const [qtyProcYear, setQtyProcYear] = useState<QtyProcYearFilter>('all');
+    const [qtyProcYear, setQtyProcYear] = useState<number[]>([]);
     const [qtyProcLine, setQtyProcLine] = useState<QtyProcLineFilter>('all');
-    const [qtyProcCp, setQtyProcCp] = useState<QtyProcCpFilter>('all');
+    const [qtyProcCp, setQtyProcCp] = useState<QtyProcCpFilter[]>([]);
     const [qtyProcScope, setQtyProcScope] = useState<QtyProcScope>('ff');
     const [qtyProcGroup, setQtyProcGroup] = useState<string[]>([]);
-    const [qtyProcForming, setQtyProcForming] = useState('all');
-    const [qtyProcCustomer, setQtyProcCustomer] = useState('all');
-    const [qtyProcGlaze, setQtyProcGlaze] = useState('all');
+    const [qtyProcSize, setQtyProcSize] = useState('all');
+    const [qtyProcForming, setQtyProcForming] = useState<string[]>([]);
+    const [qtyProcCustomer, setQtyProcCustomer] = useState<string[]>([]);
+    const [qtyProcGlaze, setQtyProcGlaze] = useState<string[]>([]);
 
     // ─── Defect Analysis State ───────────────────────────────
     const [defectReasonList, setDefectReasonList] = useState<DefectReasonItem[]>([]);
@@ -195,7 +205,7 @@ function Dashboard() {
     const productStatsAbortRef = useRef<AbortController | null>(null);
     const paRawAbortRef = useRef<AbortController | null>(null);
     const reasonLogAbortRef = useRef<AbortController | null>(null);
-    const monthlyStatsAbortRef = useRef<AbortController | null>(null);
+    const glazeCompareAbortRef = useRef<AbortController | null>(null);
     const dataAbortRef = useRef<AbortController | null>(null);
     const productListAbortRef = useRef<AbortController | null>(null);
     const qtyProcReasonsPollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -203,7 +213,11 @@ function Dashboard() {
     const appliedAutoDateRangeProductRef = useRef<string | null>(null);
     /** When set to selectedProduct, PA/MA data fetches may run with current analysis dates. */
     const [analysisDateRangeReadyFor, setAnalysisDateRangeReadyFor] = useState<string | null>(null);
-    const skinId = getDashboardSkin(lineFamily, wwTone, dwKind);
+    const qtyProcDwKind: DwKind = qtyProcLine === 'INGLAZE' ? 'INGLAZE' : qtyProcLine === 'ONGLAZE' ? 'ONGLAZE' : 'ALL';
+    const qtyProcWwTone: WwTone = qtyProcLine === 'WHITE' ? 'WW_WHITE' : qtyProcLine === 'BLACK' ? 'WW_BLACK' : 'ALL';
+    const skinId = view === 'qty-process'
+        ? getDashboardSkin(qtyProcFamily, qtyProcWwTone, qtyProcDwKind)
+        : getDashboardSkin(lineFamily, wwTone, dwKind);
     const hierarchyLabel = getHierarchyLabel(lineFamily, wwTone, dwKind);
     const qtyProcLineMix = useMemo(
         () => (qtyProcPayload?.mix || []).filter((r) => (
@@ -214,31 +228,56 @@ function Dashboard() {
     );
     const qtyProcCustomerKeys = useMemo(() => qtyProcMixKeys(qtyProcLineMix, 'customer'), [qtyProcLineMix]);
     const qtyProcScopedMix = useMemo(
-        () => qtyProcCustomer === 'all'
+        () => qtyProcCustomer.length === 0
             ? qtyProcLineMix
-            : qtyProcLineMix.filter((r) => (r.customer || '(blank)') === qtyProcCustomer),
+            : qtyProcLineMix.filter((r) => qtyProcCustomer.includes(r.customer || '(blank)')),
         [qtyProcLineMix, qtyProcCustomer],
     );
-    const qtyProcGroupKeys = useMemo(() => qtyProcMixKeys(qtyProcScopedMix, 'group'), [qtyProcScopedMix]);
-    const qtyProcGroupLabelMap = useMemo(() => qtyProcGroupLabels(qtyProcScopedMix), [qtyProcScopedMix]);
     const qtyProcFormingKeys = useMemo(() => qtyProcMixKeys(qtyProcScopedMix, 'forming'), [qtyProcScopedMix]);
+    const qtyProcYearMix = useMemo(
+        () => qtyProcYear.length === 0 ? qtyProcScopedMix : qtyProcScopedMix.filter((row) => qtyProcYear.includes(row.y)),
+        [qtyProcScopedMix, qtyProcYear],
+    );
+    const qtyProcCatalog = useMemo(() => qtyProcFilterCatalog(qtyProcYearMix), [qtyProcYearMix]);
+    const qtyProcSelectedSizes = qtyProcSizesSelected(qtyProcSize);
+    const qtyProcLinkedGroups = qtyProcSelectedSizes.length === 0
+        ? qtyProcCatalog
+        : qtyProcCatalog.filter((opt) => qtyProcSelectedSizes.some((size) => opt.sizes.includes(size)));
+    const qtyProcSizePool = qtyProcGroup.length
+        ? qtyProcCatalog.filter((opt) => qtyProcGroup.includes(opt.value))
+        : qtyProcCatalog;
+    const qtyProcSizeOptions = QTYPROC_VARIANT_SIZES.filter((value) => qtyProcSizePool.some((opt) => opt.sizes.includes(value)));
+    const qtyProcGroupKeys = qtyProcLinkedGroups.map((opt) => opt.value);
+    const qtyProcGroupLabelMap = Object.fromEntries(qtyProcLinkedGroups.map((opt) => [opt.value, opt.label]));
     const [skinFadeOn, setSkinFadeOn] = useState(false);
 
     useEffect(() => {
-        if (qtyProcCustomer !== 'all' && !qtyProcCustomerKeys.includes(qtyProcCustomer)) {
-            setQtyProcCustomer('all');
-        }
+        if (!qtyProcCustomerKeys.length) return;
+        const kept = qtyProcCustomer.filter((value) => qtyProcCustomerKeys.includes(value));
+        if (kept.length !== qtyProcCustomer.length) setQtyProcCustomer(kept);
     }, [qtyProcCustomer, qtyProcCustomerKeys]);
 
     useEffect(() => {
-        const next = qtyProcPruneGroups(qtyProcGroup, qtyProcGroupKeys);
-        if (next !== qtyProcGroup) setQtyProcGroup(next);
-    }, [qtyProcGroup, qtyProcGroupKeys]);
+        if (!qtyProcCatalog.length) return;
+        const allowed = new Set(qtyProcCatalog.map((opt) => opt.value));
+        const present = qtyProcGroup.filter((value) => allowed.has(value));
+        if (present.length !== qtyProcGroup.length) {
+            setQtyProcGroup(present);
+            return;
+        }
+        if (qtyProcSize === 'all') return;
+        const pool = qtyProcGroup.length
+            ? qtyProcCatalog.filter((opt) => qtyProcGroup.includes(opt.value))
+            : qtyProcCatalog;
+        const available = new Set(pool.flatMap((opt) => opt.sizes));
+        const next = qtyProcSizesQuery(qtyProcSizesSelected(qtyProcSize).filter((size) => available.has(size)));
+        if (next !== qtyProcSize) setQtyProcSize(next);
+    }, [qtyProcCatalog, qtyProcGroup, qtyProcSize]);
 
     useEffect(() => {
-        if (qtyProcForming !== 'all' && !qtyProcFormingKeys.includes(qtyProcForming)) {
-            setQtyProcForming('all');
-        }
+        if (!qtyProcFormingKeys.length) return;
+        const kept = qtyProcForming.filter((value) => qtyProcFormingKeys.includes(value));
+        if (kept.length !== qtyProcForming.length) setQtyProcForming(kept);
     }, [qtyProcForming, qtyProcFormingKeys]);
 
     useEffect(() => {
@@ -340,7 +379,7 @@ function Dashboard() {
         productStatsAbortRef.current?.abort();
         paRawAbortRef.current?.abort();
         reasonLogAbortRef.current?.abort();
-        monthlyStatsAbortRef.current?.abort();
+        glazeCompareAbortRef.current?.abort();
         lastProductStatsKeyRef.current = null;
         autoAppliedStatsRangeRef.current = null;
         appliedAutoDateRangeProductRef.current = null;
@@ -349,27 +388,26 @@ function Dashboard() {
         setProductSearch("");
         setProductStats(null);
         setStatsLoading(false);
-        setMonthlyStats(null);
-        setMonthlyLoading(false);
+        setGlazePayload(null);
+        setGlazeLoading(false);
+        setGlazeError(null);
+        setGlazeCpFilter('ALL');
         setPaRawData([]);
         setPaRawNeeded(false);
         setPaRawLoading(false);
-        setMonthlyRawData([]);
         setSelectedReason(null);
         setReasonLogData([]);
         setReasonMonthly([]);
         setReasonLogError(null);
         setReasonChartMonth(null);
         setAnalysisDateRangeReadyFor(null);
-        setMonthlyCpFilter("ALL");
         setShowReject(false);
-        setShowMonthlyReject(false);
-        setQtyProcYear('all');
-        setQtyProcCp('all');
+        setQtyProcYear([]);
+        setQtyProcCp([]);
         setQtyProcScope('ff');
         setQtyProcGroup([]);
-        setQtyProcForming('all');
-        setQtyProcGlaze('all');
+        setQtyProcForming([]);
+        setQtyProcGlaze([]);
     }, []);
 
     const handleLineFamilyChange = useCallback((next: LineFamily) => {
@@ -430,7 +468,7 @@ function Dashboard() {
             if (autoRange && result.dateRange?.minDate && result.dateRange?.maxDate) {
                 const stamp = `${product}|${unit}|${result.dateRange.minDate}|${result.dateRange.maxDate}`;
                 autoAppliedStatsRangeRef.current = stamp;
-                appliedAutoDateRangeProductRef.current = `${product}|${unit}`;
+                appliedAutoDateRangeProductRef.current = `${product}|${unit}|product-analysis`;
                 setAnalysisStartDate(result.dateRange.minDate);
                 setAnalysisEndDate(result.dateRange.maxDate);
                 setAnalysisDateRangeReadyFor(product);
@@ -834,58 +872,47 @@ function Dashboard() {
         }
     }, [analysisStartDate, analysisEndDate, unitFilter, isValidDateRange, fetchJsonWithTimeout]);
 
-    const fetchMonthlyStats = useCallback(async (product: string) => {
+    const fetchGlazeCompare = useCallback(async (ware: string) => {
         if (!isValidDateRange(analysisStartDate, analysisEndDate)) {
-            setMonthlyStats(null);
-            setMonthlyRawData([]);
-            setMonthlyLoading(false);
+            setGlazePayload(null);
+            setGlazeLoading(false);
+            setGlazeError(null);
             return;
         }
-        monthlyStatsAbortRef.current?.abort();
+        glazeCompareAbortRef.current?.abort();
         const controller = new AbortController();
-        monthlyStatsAbortRef.current = controller;
-        setMonthlyStats(null);
-        setMonthlyRawData([]);
-        setMonthlyLoading(true);
+        glazeCompareAbortRef.current = controller;
+        setGlazePayload(null);
+        setGlazeError(null);
+        setGlazeLoading(true);
         try {
-            const dateParams = `&startDate=${analysisStartDate}&endDate=${analysisEndDate}&unit=${unitFilter}`;
-            const cpParam = monthlyCpFilter !== 'ALL' ? `&m_cp=${encodeURIComponent(monthlyCpFilter)}` : '';
-            const statsResult = await fetchJsonWithTimeout(
-                `/api/monthly-stats?product=${encodeURIComponent(product)}${dateParams}${cpParam}`,
+            const cpParam = glazeCpFilter !== 'ALL' ? `&m_cp=${encodeURIComponent(glazeCpFilter)}` : '';
+            const result = await fetchJsonWithTimeout(
+                `/api/glaze-compare?ware=${encodeURIComponent(ware)}&startDate=${analysisStartDate}&endDate=${analysisEndDate}&unit=${unitFilter}${cpParam}`,
                 MONTHLY_STATS_TIMEOUT_MS,
-                controller.signal
+                controller.signal,
             );
-            if (monthlyStatsAbortRef.current !== controller) return;
-            setMonthlyStats(statsResult?.error ? null : statsResult);
-            setMonthlyLoading(false);
-
-            fetchJsonWithTimeout(
-                `/api/data?startDate=${analysisStartDate}&endDate=${analysisEndDate}&product=${encodeURIComponent(product)}&unit=${unitFilter}`,
-                MONTHLY_RAW_TIMEOUT_MS,
-                controller.signal
-            ).then((rawResult) => {
-                if (monthlyStatsAbortRef.current !== controller) return;
-                if (Array.isArray(rawResult)) setMonthlyRawData(rawResult);
-            }).catch((error) => {
-                if (!isAbortError(error)) {
-                    console.error(error);
-                    if (monthlyStatsAbortRef.current === controller) setMonthlyRawData([]);
-                }
-            });
+            if (glazeCompareAbortRef.current !== controller) return;
+            if (result?.error) {
+                setGlazePayload(null);
+                setGlazeError(String(result.error));
+                return;
+            }
+            setGlazePayload(result as GlazeComparePayload);
         } catch (e) {
             if (!isAbortError(e)) {
                 console.error(e);
-                if (monthlyStatsAbortRef.current === controller) {
-                    setMonthlyStats(null);
-                    setMonthlyRawData([]);
+                if (glazeCompareAbortRef.current === controller) {
+                    setGlazePayload(null);
+                    setGlazeError(e instanceof Error ? e.message : 'Glaze compare failed');
                 }
             }
         } finally {
-            if (monthlyStatsAbortRef.current === controller) {
-                setMonthlyLoading(false);
+            if (glazeCompareAbortRef.current === controller) {
+                setGlazeLoading(false);
             }
         }
-    }, [analysisStartDate, analysisEndDate, unitFilter, monthlyCpFilter, isValidDateRange, fetchJsonWithTimeout]);
+    }, [analysisStartDate, analysisEndDate, unitFilter, glazeCpFilter, isValidDateRange, fetchJsonWithTimeout]);
 
     const fetchData = useCallback(async (date?: string) => {
         dataAbortRef.current?.abort();
@@ -915,33 +942,50 @@ function Dashboard() {
         }
     }, []);
 
-    const fetchQtyProc = useCallback(async (forceRefresh = false, silent = false) => {
+    const fetchQtyProc = useCallback(async (target: QtyProcFamily, forceRefresh = false, silent = false) => {
+        if (!forceRefresh && getCachedQtyProc(target)) silent = true;
         if (!silent) setQtyProcLoading(true);
         setQtyProcError(null);
         try {
-            const qs = new URLSearchParams({ category: 'WW', unit: 'ALL' });
+            const qs = new URLSearchParams({ category: qtyProcCategoryOf(target), unit: 'ALL' });
             if (forceRefresh) qs.set('refresh', '1');
             const result = await fetchJsonWithTimeout(`/api/qtyproc?${qs}`, QTYPROC_TIMEOUT_MS);
+            if (qtyProcFamilyRef.current !== target) return;
             if (result?.error) {
                 setQtyProcError(String(result.error));
                 return;
             }
-            setQtyProcPayload(result as QtyProcPayload);
+            setCachedQtyProc(target, result as QtyProcPayload);
+            setQtyProcPayloads((current) => ({ ...current, [target]: result as QtyProcPayload }));
             if (!forceRefresh && result?.stale) {
-                void fetchQtyProc(true, true);
+                void fetchQtyProc(target, true, true);
             } else if (result?.reasonsPending) {
                 if (qtyProcReasonsPollRef.current) clearTimeout(qtyProcReasonsPollRef.current);
                 qtyProcReasonsPollRef.current = setTimeout(() => {
-                    void fetchQtyProc(false, true);
+                    void fetchQtyProc(target, false, true);
                 }, 2500);
             }
         } catch (e) {
             console.error(e);
-            if (!silent) setQtyProcError(e instanceof Error ? e.message : 'Production Mix failed');
+            if (!silent && qtyProcFamilyRef.current === target) {
+                setQtyProcError(e instanceof Error ? e.message : 'Production Mix failed');
+            }
         } finally {
-            if (!silent) setQtyProcLoading(false);
+            if (!silent && qtyProcFamilyRef.current === target) setQtyProcLoading(false);
         }
     }, [fetchJsonWithTimeout]);
+
+    const setQtyProcFamily = useCallback((next: QtyProcFamily) => {
+        if (next === qtyProcFamily) return;
+        setQtyProcFamilyState(next);
+        setQtyProcLine('all');
+        setQtyProcCp([]);
+        setQtyProcGroup([]);
+        setQtyProcSize('all');
+        setQtyProcForming([]);
+        setQtyProcCustomer([]);
+        setQtyProcGlaze([]);
+    }, [qtyProcFamily]);
 
     const handleRefresh = useCallback(async () => {
         if (view === "overview") {
@@ -958,7 +1002,7 @@ function Dashboard() {
                         if (paRawNeeded) tasks.push(fetchProductRawData(selectedProduct));
                         await Promise.all(tasks);
                     } else {
-                        await fetchMonthlyStats(selectedProduct);
+                        await fetchGlazeCompare(selectedProduct);
                     }
                 }
             } finally {
@@ -969,7 +1013,7 @@ function Dashboard() {
         if (view === "qty-process") {
             setRefreshing(true);
             try {
-                await fetchQtyProc(true);
+                await fetchQtyProc(qtyProcFamily, true);
             } finally {
                 setRefreshing(false);
             }
@@ -998,10 +1042,11 @@ function Dashboard() {
         fetchProductList,
         fetchProductStats,
         fetchProductRawData,
-        fetchMonthlyStats,
+        fetchGlazeCompare,
         fetchDefectReasonList,
         ensureDefectTrendLoaded,
         fetchQtyProc,
+        qtyProcFamily,
         selectedDefect,
         paRawNeeded,
     ]);
@@ -1039,11 +1084,11 @@ function Dashboard() {
 
     useEffect(() => {
         if (view !== "qty-process") return;
-        void fetchQtyProc(false);
+        void fetchQtyProc(qtyProcFamily, false);
         return () => {
             if (qtyProcReasonsPollRef.current) clearTimeout(qtyProcReasonsPollRef.current);
         };
-    }, [view, fetchQtyProc]);
+    }, [view, qtyProcFamily, fetchQtyProc]);
 
     useEffect(() => {
         if (view !== "defect-analysis") return;
@@ -1064,13 +1109,12 @@ function Dashboard() {
         }
         if (view !== "product-analysis" && view !== "monthly-analysis") return;
 
-        const appliedKey = `${selectedProduct}|${unitFilter}`;
+        const appliedKey = `${selectedProduct}|${unitFilter}|${view}`;
         if (appliedAutoDateRangeProductRef.current === appliedKey) {
             setAnalysisDateRangeReadyFor(selectedProduct);
             return;
         }
 
-        let cancelled = false;
         setAnalysisDateRangeReadyFor(null);
         reasonLogAbortRef.current?.abort();
         setSelectedReason(null);
@@ -1085,33 +1129,23 @@ function Dashboard() {
             return;
         }
 
-        setMonthlyLoading(true);
-        void (async () => {
-            try {
-                const range = await fetchProductAutoDateRange(selectedProduct);
-                if (cancelled) return;
-                if (range) {
-                    setAnalysisStartDate(range.minDate);
-                    setAnalysisEndDate(range.maxDate);
-                }
-            } catch (e) {
-                console.error(e);
-                if (cancelled) return;
-            }
-            if (cancelled) return;
-            appliedAutoDateRangeProductRef.current = appliedKey;
-            setAnalysisDateRangeReadyFor(selectedProduct);
-        })();
+        // Glaze Analysis: ware code uses the shared date range (no per-SKU auto-range).
+        appliedAutoDateRangeProductRef.current = appliedKey;
+        setAnalysisDateRangeReadyFor(selectedProduct);
+    }, [selectedProduct, unitFilter, view, fetchProductStats]);
 
-        return () => {
-            cancelled = true;
-        };
-    }, [selectedProduct, unitFilter, view, fetchProductAutoDateRange, fetchProductStats]);
+    // Product SKU vs ware code are different pickers — clear when switching those views.
+    useEffect(() => {
+        if (view !== "product-analysis" && view !== "monthly-analysis") return;
+        resetAnalysisSelection();
+        // intentionally only when the analysis page itself changes
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [view]);
 
     useEffect(() => {
         if (!selectedProduct || view !== "product-analysis") return;
         if (analysisDateRangeReadyFor !== selectedProduct) return;
-        if (appliedAutoDateRangeProductRef.current !== `${selectedProduct}|${unitFilter}`) return;
+        if (appliedAutoDateRangeProductRef.current !== `${selectedProduct}|${unitFilter}|${view}`) return;
         const stamp = `${selectedProduct}|${unitFilter}|${analysisStartDate}|${analysisEndDate}`;
         if (autoAppliedStatsRangeRef.current === stamp) {
             autoAppliedStatsRangeRef.current = null;
@@ -1169,16 +1203,22 @@ function Dashboard() {
         fetchReasonLog(selectedProduct, selectedReason);
     }, [selectedReason, selectedProduct, view, analysisDateRangeReadyFor, fetchReasonLog]);
     useEffect(() => {
-        if (selectedProduct && view === "monthly-analysis" && analysisDateRangeReadyFor === selectedProduct) {
-            fetchMonthlyStats(selectedProduct);
+        if (view !== "monthly-analysis" || !selectedProduct) {
+            glazeCompareAbortRef.current?.abort();
+            setGlazePayload(null);
+            setGlazeLoading(false);
+            setGlazeError(null);
+            return;
         }
-    }, [selectedProduct, view, analysisDateRangeReadyFor, fetchMonthlyStats]);
+        if (analysisDateRangeReadyFor !== selectedProduct) return;
+        void fetchGlazeCompare(selectedProduct);
+    }, [selectedProduct, view, analysisDateRangeReadyFor, analysisStartDate, analysisEndDate, unitFilter, glazeCpFilter, fetchGlazeCompare]);
     useEffect(() => {
         return () => {
             productStatsAbortRef.current?.abort();
             paRawAbortRef.current?.abort();
             reasonLogAbortRef.current?.abort();
-            monthlyStatsAbortRef.current?.abort();
+            glazeCompareAbortRef.current?.abort();
             defectListAbortRef.current?.abort();
             defectChartAbortRef.current?.abort();
             dataAbortRef.current?.abort();
@@ -1243,21 +1283,40 @@ function Dashboard() {
         });
     }, [view, defectReasonList]);
 
+    const wareOptions = useMemo(() => {
+        const wwProducts = productList.filter((p) => productMatchesSearch(p, category, wwTone));
+        return buildWareOptions(wwProducts);
+    }, [productList, category, wwTone]);
+
     const filteredProducts = useMemo(() => {
+        if (view === 'monthly-analysis') {
+            return wareOptions
+                .filter((ware) => wareMatchesSearch(ware, productSearch))
+                .map((ware) => ({
+                    value: ware.value,
+                    label: ware.label,
+                    searchText: ware.searchText,
+                }));
+        }
         const q = productSearch.toLowerCase();
         return productList.filter((p) =>
             productMatchesSearch(p, category, wwTone)
             && (p.searchText || '').toLowerCase().includes(q),
         );
-    }, [productList, productSearch, category, wwTone]);
+    }, [view, wareOptions, productList, productSearch, category, wwTone]);
 
     useEffect(() => {
         if (!selectedProduct) return;
         if (productList.length === 0) return;
+        if (view === 'monthly-analysis') {
+            if (wareOptions.some((ware) => ware.value === selectedProduct)) return;
+            resetAnalysisSelection();
+            return;
+        }
         const item = productList.find((p) => p.value === selectedProduct);
         if (productMatchesSearch(item ?? { value: selectedProduct }, category, wwTone)) return;
         resetAnalysisSelection();
-    }, [category, wwTone, selectedProduct, productList, resetAnalysisSelection]);
+    }, [view, category, wwTone, selectedProduct, productList, wareOptions, resetAnalysisSelection]);
 
     const filteredDefects = useMemo(() => {
         const query = defectSearch.toLowerCase().trim();
@@ -1266,9 +1325,13 @@ function Dashboard() {
     }, [defectReasonList, defectSearch]);
 
     const selectedProductLabel = useMemo(() => {
+        if (view === 'monthly-analysis') {
+            const ware = wareOptions.find((item) => item.value === selectedProduct);
+            return ware?.label ?? selectedProduct;
+        }
         const item = productList.find(p => p.value === selectedProduct);
         return item?.label ?? formatProductDescription(selectedProduct);
-    }, [productList, selectedProduct]);
+    }, [view, wareOptions, productList, selectedProduct]);
 
     const selectedDefectLabel = useMemo(() => {
         const item = defectReasonList.find((d) => d.value === selectedDefect);
@@ -1331,16 +1394,6 @@ function Dashboard() {
         });
         return ["ALL", ...ops];
     }, [filteredData]);
-
-    const monthlyCpOptions = useMemo(() => {
-        return [...(monthlyStats?.cpOptions || [])].sort((a, b) => {
-            if (a === 'C1' && b !== 'C1') return -1;
-            if (b === 'C1' && a !== 'C1') return 1;
-            if (a === 'C' && b !== 'C') return -1;
-            if (b === 'C' && a !== 'C') return 1;
-            return a.localeCompare(b);
-        });
-    }, [monthlyStats]);
 
     const dailyActivityTable = useMemo(() => {
         if (!selectedDate) return [];
@@ -1481,6 +1534,8 @@ function Dashboard() {
                     defectReasonCount={defectReasonList.length}
                     qtyProcYear={qtyProcYear}
                     setQtyProcYear={setQtyProcYear}
+                    qtyProcFamily={qtyProcFamily}
+                    setQtyProcFamily={setQtyProcFamily}
                     qtyProcLine={qtyProcLine}
                     setQtyProcLine={setQtyProcLine}
                     qtyProcCp={qtyProcCp}
@@ -1488,11 +1543,26 @@ function Dashboard() {
                     qtyProcScope={qtyProcScope}
                     setQtyProcScope={(next) => {
                         setQtyProcScope(next);
-                        if (next === 'ff' && (pRoundOf(qtyProcCp) || qtyProcCp === 'CUSTOM')) setQtyProcCp('all');
-                        if (next === 'all' && (qtyProcCp === 'FRIT' || qtyProcCp === 'BOM')) setQtyProcCp('C1');
+                        setQtyProcCp(qtyProcCpForScope(qtyProcCp, qtyProcFamily, next));
                     }}
                     qtyProcGroup={qtyProcGroup}
-                    setQtyProcGroup={setQtyProcGroup}
+                    setQtyProcGroup={(next) => {
+                        const picked = next.length ? qtyProcCatalog.filter((opt) => next.includes(opt.value)) : qtyProcCatalog;
+                        const have = new Set(picked.flatMap((opt) => opt.sizes));
+                        setQtyProcGroup(next);
+                        setQtyProcSize(qtyProcSizesQuery(qtyProcSizesSelected(qtyProcSize).filter((size) => have.has(size))));
+                    }}
+                    qtyProcSize={qtyProcSize}
+                    setQtyProcSize={(next) => {
+                        const selectedSizes = qtyProcSizesSelected(next);
+                        setQtyProcSize(qtyProcSizesQuery(selectedSizes));
+                        if (selectedSizes.length === 0) return;
+                        setQtyProcGroup((current) => current.filter((value) => {
+                            const option = qtyProcCatalog.find((opt) => opt.value === value);
+                            return option && selectedSizes.some((size) => option.sizes.includes(size));
+                        }));
+                    }}
+                    qtyProcSizeOptions={qtyProcSizeOptions}
                     qtyProcForming={qtyProcForming}
                     setQtyProcForming={setQtyProcForming}
                     qtyProcCustomer={qtyProcCustomer}
@@ -1571,20 +1641,16 @@ function Dashboard() {
                             unitFilter={unitFilter}
                         />
                     ) : view === "monthly-analysis" ? (
-                        <MonthlyAnalysisView
+                        <GlazeAnalysisView
                             key={analysisViewResetKey}
                             theme={theme}
                             currentTheme={currentTheme}
-                            selectedProduct={selectedProduct}
-                            selectedProductLabel={selectedProductLabel}
-                            monthlyStats={monthlyStats}
-                            monthlyLoading={monthlyLoading}
-                            showMonthlyReject={showMonthlyReject}
-                            setShowMonthlyReject={setShowMonthlyReject}
-                            allData={monthlyRawData}
-                            cpOptions={['ALL', ...monthlyCpOptions]}
-                            monthlyCpFilter={monthlyCpFilter}
-                            setMonthlyCpFilter={setMonthlyCpFilter}
+                            selectedWare={selectedProduct}
+                            glazePayload={glazeLoading ? null : glazePayload}
+                            glazeLoading={glazeLoading}
+                            glazeError={glazeError}
+                            glazeCpFilter={glazeCpFilter}
+                            setGlazeCpFilter={setGlazeCpFilter}
                             analysisStartDate={analysisStartDate}
                             setAnalysisStartDate={setAnalysisStartDate}
                             analysisEndDate={analysisEndDate}
@@ -1597,12 +1663,14 @@ function Dashboard() {
                             payload={qtyProcPayload}
                             loading={qtyProcLoading}
                             error={qtyProcError}
-                            categoryLabel={qtyProcLine === 'all' ? 'WW' : qtyProcLine === 'WHITE' ? 'WW · White' : 'WW · Black'}
+                            family={qtyProcFamily}
+                            categoryLabel={getHierarchyLabel(qtyProcFamily, qtyProcWwTone, qtyProcDwKind)}
                             year={qtyProcYear}
                             line={qtyProcLine}
                             cp={qtyProcCp}
                             scope={qtyProcScope}
                             group={qtyProcGroup}
+                            size={qtyProcSize}
                             forming={qtyProcForming}
                             customer={qtyProcCustomer}
                             glaze={qtyProcGlaze}
@@ -1632,7 +1700,7 @@ function Dashboard() {
 
 function DashboardFallback() {
     return (
-        <div className="flex h-screen items-center justify-center bg-zinc-950 text-zinc-400">
+        <div className="flex h-screen items-center justify-center bg-background text-foreground">
             <div className="flex flex-col items-center gap-3">
                 <div className="h-10 w-10 rounded-full border-4 border-zinc-700 border-t-blue-500 animate-spin" />
                 <p className="text-sm font-medium">Loading dashboard...</p>

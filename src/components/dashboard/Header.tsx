@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { Menu, Sun, Moon, Calendar, Search, RefreshCw, AlertCircle, XCircle, Flame, Boxes, Layers, Users, Droplet, ChevronDown } from 'lucide-react';
+import { Menu, Sun, Moon, Calendar, Search, RefreshCw, AlertCircle, XCircle, Flame, Boxes, Layers, Users, Droplet, ChevronDown, Ruler } from 'lucide-react';
 import type { Theme, ThemeName } from '@/lib/themes';
 import type { ViewType, ProductItem, DefectReasonItem, DefectListMode } from '@/types/dashboard';
 import {
@@ -17,13 +17,15 @@ import {
     QTYPROC_DISPLAY_BE_YEARS,
     QTYPROC_GLAZE_TYPES,
     QTYPROC_PAGE_TITLE,
-    QTYPROC_P_ROUNDS,
     QTYPROC_SCOPE_OPTIONS,
+    qtyProcCpOptions,
+    qtyProcSizesSelected,
+    qtyProcSizesQuery,
     GLAZE_LABEL,
     type QtyProcCpFilter,
+    type QtyProcFamily,
     type QtyProcLineFilter,
     type QtyProcScope,
-    type QtyProcYearFilter,
 } from '@/lib/qtyproc';
 
 interface HeaderProps {
@@ -66,22 +68,27 @@ interface HeaderProps {
     setDefectListMode: (m: DefectListMode) => void;
     defectListLoading: boolean;
     defectReasonCount: number;
-    qtyProcYear: QtyProcYearFilter;
-    setQtyProcYear: (v: QtyProcYearFilter) => void;
+    qtyProcYear: number[];
+    setQtyProcYear: (v: number[]) => void;
+    qtyProcFamily: QtyProcFamily;
+    setQtyProcFamily: (v: QtyProcFamily) => void;
     qtyProcLine: QtyProcLineFilter;
     setQtyProcLine: (v: QtyProcLineFilter) => void;
-    qtyProcCp: QtyProcCpFilter;
-    setQtyProcCp: (v: QtyProcCpFilter) => void;
+    qtyProcCp: QtyProcCpFilter[];
+    setQtyProcCp: (v: QtyProcCpFilter[]) => void;
     qtyProcScope: QtyProcScope;
     setQtyProcScope: (v: QtyProcScope) => void;
     qtyProcGroup: string[];
     setQtyProcGroup: (v: string[]) => void;
-    qtyProcForming: string;
-    setQtyProcForming: (v: string) => void;
-    qtyProcCustomer: string;
-    setQtyProcCustomer: (v: string) => void;
-    qtyProcGlaze: string;
-    setQtyProcGlaze: (v: string) => void;
+    qtyProcSize: string;
+    setQtyProcSize: (v: string) => void;
+    qtyProcSizeOptions: string[];
+    qtyProcForming: string[];
+    setQtyProcForming: (v: string[]) => void;
+    qtyProcCustomer: string[];
+    setQtyProcCustomer: (v: string[]) => void;
+    qtyProcGlaze: string[];
+    setQtyProcGlaze: (v: string[]) => void;
     qtyProcGroupKeys: string[];
     qtyProcGroupLabels: Record<string, string>;
     qtyProcFormingKeys: string[];
@@ -91,7 +98,7 @@ interface HeaderProps {
 const viewTitles: Record<ViewType, string> = {
     overview: "Overview",
     "product-analysis": "Product Analysis",
-    "monthly-analysis": "Monthly Analysis",
+    "monthly-analysis": "Glaze Compare",
     "qty-process": QTYPROC_PAGE_TITLE,
     "defect-analysis": QTYPROC_PAGE_TITLE,
     settings: "Settings",
@@ -123,6 +130,13 @@ function FilterChip({
     );
 }
 
+/** Panel is up to 18rem wide; open it leftward when that would pass the viewport edge. */
+export function dropdownOverflowsRight(anchor: HTMLElement | null): boolean {
+    if (!anchor) return false;
+    const panelPx = 18 * parseFloat(getComputedStyle(document.documentElement).fontSize || '16');
+    return anchor.getBoundingClientRect().left + panelPx > window.innerWidth - 8;
+}
+
 function FilterMultiSelect({
     theme,
     currentTheme,
@@ -131,6 +145,7 @@ function FilterMultiSelect({
     options,
     labels,
     title,
+    selectionNoun = 'groups',
 }: {
     theme: Theme;
     currentTheme: ThemeName;
@@ -139,8 +154,10 @@ function FilterMultiSelect({
     options: string[];
     labels: Record<string, string>;
     title?: string;
+    selectionNoun?: string;
 }) {
     const [open, setOpen] = useState(false);
+    const [alignRight, setAlignRight] = useState(false);
     const rootRef = useRef<HTMLDivElement>(null);
     const isAll = values.length === 0;
     const optionClass = currentTheme === 'dark' ? 'bg-[#141414]' : 'bg-white';
@@ -148,7 +165,7 @@ function FilterMultiSelect({
         ? 'All'
         : values.length === 1
             ? (labels[values[0]] || values[0])
-            : `${values.length} groups`;
+            : `${values.length} ${selectionNoun}`;
 
     useEffect(() => {
         if (!open) return;
@@ -171,7 +188,10 @@ function FilterMultiSelect({
         <div ref={rootRef} className="relative min-w-0 w-full">
             <button
                 type="button"
-                onClick={() => setOpen((v) => !v)}
+                onClick={() => {
+                    if (!open) setAlignRight(dropdownOverflowsRight(rootRef.current));
+                    setOpen((v) => !v);
+                }}
                 className={`flex items-center gap-1 bg-transparent outline-none text-[10px] sm:text-xs font-bold ${theme.textWhite} cursor-pointer min-w-0 w-full`}
                 title={title || (isAll ? 'All groups' : values.map((v) => labels[v] || v).join(', '))}
                 aria-expanded={open}
@@ -183,7 +203,7 @@ function FilterMultiSelect({
             {open && (
                 <div
                     role="listbox"
-                    className={`absolute left-0 top-full z-[80] mt-2 min-w-[12rem] w-max max-w-[18rem] max-h-[min(20rem,50vh)] overflow-y-auto rounded-xl border ${theme.borderColor} ${optionClass} shadow-2xl py-1`}
+                    className={`absolute ${alignRight ? 'right-0' : 'left-0'} top-full z-[80] mt-2 min-w-[12rem] w-max max-w-[min(18rem,calc(100vw-1rem))] max-h-[min(20rem,50vh)] overflow-y-auto rounded-xl border ${theme.borderColor} ${optionClass} shadow-2xl py-1`}
                 >
                     <label className={`flex items-center gap-2 px-3 py-2 cursor-pointer ${isAll ? theme.accentText : theme.textSecondary}`}>
                         <input
@@ -241,8 +261,8 @@ function ProductSearch({
                 <Search size={16} className={`${theme.textMuted} shrink-0`} />
                 <input
                     type="text"
-                    placeholder="Search product..."
-                    title="Search Product"
+                    placeholder={view === 'monthly-analysis' ? 'Search ware code (e.g. JRSB96)...' : 'Search product...'}
+                    title={view === 'monthly-analysis' ? 'Search ware code' : 'Search Product'}
                     value={isProductListOpen ? productSearch : selectedProductLabel}
                     onChange={(e) => {
                         setProductSearch(e.target.value);
@@ -273,7 +293,7 @@ function ProductSearch({
                         ))
                     ) : (
                         <div className={`px-3 py-6 text-center text-xs ${theme.textMuted}`}>
-                            No products in this category.
+                            {view === 'monthly-analysis' ? 'No ware codes in this category.' : 'No products in this category.'}
                         </div>
                     )}
                 </div>
@@ -580,28 +600,94 @@ function OverviewFilters({
     );
 }
 
-function qtyProcToneValue(line: QtyProcLineFilter): WwTone {
-    if (line === 'WHITE') return 'WW_WHITE';
-    if (line === 'BLACK') return 'WW_BLACK';
-    return 'ALL';
+const MIX_FAMILY_OPTIONS: { value: QtyProcFamily; label: string }[] = [
+    { value: 'WW', label: 'WW' },
+    { value: 'DW', label: 'DW' },
+];
+
+const MIX_LINE_OPTIONS: Record<QtyProcFamily, { value: QtyProcLineFilter; label: string }[]> = {
+    WW: [
+        { value: 'all', label: 'All' },
+        { value: 'WHITE', label: 'White' },
+        { value: 'BLACK', label: 'Black' },
+    ],
+    DW: [
+        { value: 'all', label: 'All' },
+        { value: 'INGLAZE', label: 'Inglaze' },
+        { value: 'ONGLAZE', label: 'Onglaze' },
+    ],
+};
+
+function MixLineToggle({
+    theme,
+    family,
+    setFamily,
+    line,
+    setLine,
+    className = '',
+}: {
+    theme: Theme;
+    family: QtyProcFamily;
+    setFamily: (v: QtyProcFamily) => void;
+    line: QtyProcLineFilter;
+    setLine: (v: QtyProcLineFilter) => void;
+    className?: string;
+}) {
+    return (
+        <div className={`flex items-center gap-1 min-w-0 ${className}`}>
+            <SegmentedPills theme={theme} value={family} onChange={setFamily} options={MIX_FAMILY_OPTIONS} />
+            <SegmentedPills
+                key={family}
+                theme={theme}
+                value={line}
+                onChange={setLine}
+                options={MIX_LINE_OPTIONS[family]}
+                className="dash-subfade flex-1"
+            />
+        </div>
+    );
 }
 
-function qtyProcLineFromTone(tone: WwTone): QtyProcLineFilter {
-    if (tone === 'WW_WHITE') return 'WHITE';
-    if (tone === 'WW_BLACK') return 'BLACK';
-    return 'all';
+function QtyProcYearSelect({
+    theme,
+    currentTheme,
+    year,
+    setYear,
+}: {
+    theme: Theme;
+    currentTheme: ThemeName;
+    year: number[];
+    setYear: (v: number[]) => void;
+}) {
+    return (
+        <FilterChip theme={theme} label="Year" icon={<Calendar size={14} />}>
+            <div className="w-[5.5rem]">
+                <FilterMultiSelect
+                    theme={theme}
+                    currentTheme={currentTheme}
+                    values={year.map(String)}
+                    onChange={(next) => setYear(QTYPROC_DISPLAY_BE_YEARS.filter((y) => next.includes(String(y))))}
+                    options={QTYPROC_DISPLAY_BE_YEARS.map(String)}
+                    labels={{}}
+                    selectionNoun="years"
+                    title="Year. Multi-select. One year shows months; several compare years."
+                />
+            </div>
+        </FilterChip>
+    );
 }
 
 function QtyProcessFilters({
     theme,
     currentTheme,
-    year,
-    setYear,
     cp,
     setCp,
     scope,
     group,
     setGroup,
+    size,
+    setSize,
+    sizeOptions,
     forming,
     setForming,
     customer,
@@ -612,68 +698,49 @@ function QtyProcessFilters({
     groupLabels,
     formingKeys,
     customerKeys,
+    multiSize = false,
+    family = 'WW',
 }: {
     theme: Theme;
     currentTheme: ThemeName;
-    year: QtyProcYearFilter;
-    setYear: (v: QtyProcYearFilter) => void;
-    cp: QtyProcCpFilter;
-    setCp: (v: QtyProcCpFilter) => void;
+    family?: QtyProcFamily;
+    cp: QtyProcCpFilter[];
+    setCp: (v: QtyProcCpFilter[]) => void;
     scope: QtyProcScope;
     group: string[];
     setGroup: (v: string[]) => void;
-    forming: string;
-    setForming: (v: string) => void;
-    customer: string;
-    setCustomer: (v: string) => void;
-    glaze: string;
-    setGlaze: (v: string) => void;
+    size: string;
+    setSize: (v: string) => void;
+    sizeOptions: string[];
+    forming: string[];
+    setForming: (v: string[]) => void;
+    customer: string[];
+    setCustomer: (v: string[]) => void;
+    glaze: string[];
+    setGlaze: (v: string[]) => void;
     groupKeys: string[];
     groupLabels: Record<string, string>;
     formingKeys: string[];
     customerKeys: string[];
+    multiSize?: boolean;
 }) {
     const optionClass = currentTheme === 'dark' ? 'bg-[#141414]' : 'bg-white';
     const selectClass = `bg-transparent outline-none text-[10px] sm:text-xs font-bold ${theme.textWhite} cursor-pointer min-w-0 w-full`;
-    const includeP = scope === 'all';
+    const cpOptions = qtyProcCpOptions(family, scope);
+    const sizeValue = (sizeOptions || []).includes(size) ? size : 'all';
     return (
-        <div className="flex items-stretch gap-1.5 w-full min-w-0">
-            <FilterChip fill theme={theme} label="Year" icon={<Calendar size={14} />}>
-                <select
-                    value={year === 'all' ? 'all' : String(year)}
-                    onChange={(e) => setYear(e.target.value === 'all' ? 'all' : Number(e.target.value))}
-                    className={selectClass}
-                    title="Year"
-                >
-                    <option value="all" className={optionClass}>All</option>
-                    {QTYPROC_DISPLAY_BE_YEARS.map((y) => (
-                        <option key={y} value={y} className={optionClass}>{y}</option>
-                    ))}
-                </select>
-            </FilterChip>
+        <div className="grid grid-cols-2 lg:flex lg:items-stretch gap-1.5 w-full min-w-0">
             <FilterChip fill theme={theme} label="Firing" icon={<Flame size={14} />}>
-                <select
-                    value={cp}
-                    onChange={(e) => setCp(e.target.value as QtyProcCpFilter)}
-                    className={selectClass}
-                    title="Firing type"
-                >
-                    <option value="all" className={optionClass}>All</option>
-                    <option value="C" className={optionClass}>Standard (C)</option>
-                    {scope !== 'all' && (
-                        <>
-                            <option value="FRIT" className={optionClass}>FRIT</option>
-                            <option value="BOM" className={optionClass}>BOM</option>
-                        </>
-                    )}
-                    <option value="C1" className={optionClass}>Custom (C)</option>
-                    {scope === 'all' && (
-                        <option value="CUSTOM" className={optionClass}>Custom</option>
-                    )}
-                    {includeP && QTYPROC_P_ROUNDS.map((round) => (
-                        <option key={round} value={round} className={optionClass}>{round}</option>
-                    ))}
-                </select>
+                <FilterMultiSelect
+                    theme={theme}
+                    currentTheme={currentTheme}
+                    values={cp}
+                    onChange={(next) => setCp(next as QtyProcCpFilter[])}
+                    options={cpOptions.map((opt) => opt.value)}
+                    labels={Object.fromEntries(cpOptions.map((opt) => [opt.value, opt.label]))}
+                    selectionNoun="types"
+                    title="Firing type. Multi-select. All keeps every type."
+                />
             </FilterChip>
             <FilterChip fill theme={theme} label="Group" icon={<Boxes size={14} />}>
                 <FilterMultiSelect
@@ -683,47 +750,70 @@ function QtyProcessFilters({
                     onChange={setGroup}
                     options={groupKeys}
                     labels={groupLabels}
-                    title="Item group (Db_glaze pt_group). Multi-select."
+                    title="Item group. Multi-select. Size All keeps every size."
                 />
             </FilterChip>
-            <FilterChip fill theme={theme} label="Forming" icon={<Layers size={14} />}>
+            <FilterChip fill theme={theme} label="Size" icon={<Ruler size={14} />}>
+                {multiSize ? (
+                    <FilterMultiSelect
+                        theme={theme}
+                        currentTheme={currentTheme}
+                        values={qtyProcSizesSelected(size)}
+                        onChange={next => setSize(qtyProcSizesQuery(next))}
+                        options={sizeOptions}
+                        labels={{}}
+                        selectionNoun="sizes"
+                        title="Size. Multi-select. All keeps every size."
+                    />
+                ) : (
                 <select
-                    value={forming}
-                    onChange={(e) => setForming(e.target.value)}
+                    value={sizeValue}
+                    onChange={(e) => setSize(e.target.value)}
                     className={selectClass}
-                    title="Forming"
+                    title="Size follows the selected group"
                 >
                     <option value="all" className={optionClass}>All</option>
-                    {formingKeys.map((k) => (
-                        <option key={k} value={k} className={optionClass}>{k}</option>
+                    {sizeOptions.map((value) => (
+                        <option key={value} value={value} className={optionClass}>{value}</option>
                     ))}
                 </select>
+                )}
+            </FilterChip>
+            <FilterChip fill theme={theme} label="Forming" icon={<Layers size={14} />}>
+                <FilterMultiSelect
+                    theme={theme}
+                    currentTheme={currentTheme}
+                    values={forming}
+                    onChange={setForming}
+                    options={formingKeys}
+                    labels={{}}
+                    selectionNoun="formings"
+                    title="Forming. Multi-select."
+                />
             </FilterChip>
             <FilterChip fill theme={theme} label="Glaze" icon={<Droplet size={14} />}>
-                <select
-                    value={glaze}
-                    onChange={(e) => setGlaze(e.target.value)}
-                    className={selectClass}
-                    title="Glaze (first letter of glaze code)"
-                >
-                    <option value="all" className={optionClass}>All</option>
-                    {QTYPROC_GLAZE_TYPES.map((k) => (
-                        <option key={k} value={k} className={optionClass}>{GLAZE_LABEL[k]}</option>
-                    ))}
-                </select>
+                <FilterMultiSelect
+                    theme={theme}
+                    currentTheme={currentTheme}
+                    values={glaze}
+                    onChange={setGlaze}
+                    options={[...QTYPROC_GLAZE_TYPES]}
+                    labels={GLAZE_LABEL}
+                    selectionNoun="glazes"
+                    title="Glaze (first letter of glaze code). Multi-select."
+                />
             </FilterChip>
             <FilterChip fill theme={theme} label="Customer" icon={<Users size={14} />}>
-                <select
-                    value={customer}
-                    onChange={(e) => setCustomer(e.target.value)}
-                    className={selectClass}
-                    title="Customer (pt_desc2)"
-                >
-                    <option value="all" className={optionClass}>All</option>
-                    {customerKeys.map((k) => (
-                        <option key={k} value={k} className={optionClass}>{k}</option>
-                    ))}
-                </select>
+                <FilterMultiSelect
+                    theme={theme}
+                    currentTheme={currentTheme}
+                    values={customer}
+                    onChange={setCustomer}
+                    options={customerKeys}
+                    labels={{}}
+                    selectionNoun="customers"
+                    title={`${family === 'DW' ? 'Customer (code after D/W in pt_desc1)' : 'Customer (pt_desc2)'}. Multi-select.`}
+                />
             </FilterChip>
         </div>
     );
@@ -773,11 +863,12 @@ export function Header(props: HeaderProps) {
                         )}
                     </h1>
                     {view === "qty-process" && (
-                        <SegmentedPills
+                        <MixLineToggle
                             theme={theme}
-                            value={qtyProcToneValue(props.qtyProcLine)}
-                            onChange={(v) => props.setQtyProcLine(qtyProcLineFromTone(v))}
-                            options={WW_TONE_OPTIONS}
+                            family={props.qtyProcFamily}
+                            setFamily={props.setQtyProcFamily}
+                            line={props.qtyProcLine}
+                            setLine={props.setQtyProcLine}
                             className="hidden lg:flex"
                         />
                     )}
@@ -827,11 +918,19 @@ export function Header(props: HeaderProps) {
                         </div>
                     )}
                     {view === "qty-process" && (
-                        <QtyProcScopeSwitch
-                            theme={theme}
-                            value={props.qtyProcScope}
-                            onChange={props.setQtyProcScope}
-                        />
+                        <>
+                            <QtyProcYearSelect
+                                theme={theme}
+                                currentTheme={currentTheme}
+                                year={props.qtyProcYear}
+                                setYear={props.setQtyProcYear}
+                            />
+                            <QtyProcScopeSwitch
+                                theme={theme}
+                                value={props.qtyProcScope}
+                                onChange={props.setQtyProcScope}
+                            />
+                        </>
                     )}
                     <button
                         onClick={onRefresh}
@@ -858,13 +957,16 @@ export function Header(props: HeaderProps) {
                     <QtyProcessFilters
                         theme={theme}
                         currentTheme={currentTheme}
-                        year={props.qtyProcYear}
-                        setYear={props.setQtyProcYear}
+                        family={view === "qty-process" ? props.qtyProcFamily : "WW"}
                         cp={props.qtyProcCp}
                         setCp={props.setQtyProcCp}
                         scope={props.qtyProcScope}
                         group={props.qtyProcGroup}
                         setGroup={props.setQtyProcGroup}
+                        size={props.qtyProcSize}
+                        setSize={props.setQtyProcSize}
+                        multiSize
+                        sizeOptions={props.qtyProcSizeOptions}
                         forming={props.qtyProcForming}
                         setForming={props.setQtyProcForming}
                         customer={props.qtyProcCustomer}
@@ -881,11 +983,12 @@ export function Header(props: HeaderProps) {
 
             {view === "qty-process" && (
             <div className={`lg:hidden border-t ${theme.borderColor} px-3 sm:px-4 pt-2 pb-2`}>
-                <SegmentedPills
+                <MixLineToggle
                     theme={theme}
-                    value={qtyProcToneValue(props.qtyProcLine)}
-                    onChange={(v) => props.setQtyProcLine(qtyProcLineFromTone(v))}
-                    options={WW_TONE_OPTIONS}
+                    family={props.qtyProcFamily}
+                    setFamily={props.setQtyProcFamily}
+                    line={props.qtyProcLine}
+                    setLine={props.setQtyProcLine}
                     className="w-full"
                 />
             </div>
@@ -928,13 +1031,16 @@ export function Header(props: HeaderProps) {
                         <QtyProcessFilters
                             theme={theme}
                             currentTheme={currentTheme}
-                            year={props.qtyProcYear}
-                            setYear={props.setQtyProcYear}
+                            family={view === "qty-process" ? props.qtyProcFamily : "WW"}
                             cp={props.qtyProcCp}
                             setCp={props.setQtyProcCp}
                             scope={props.qtyProcScope}
                             group={props.qtyProcGroup}
                             setGroup={props.setQtyProcGroup}
+                            size={props.qtyProcSize}
+                            setSize={props.setQtyProcSize}
+                            multiSize
+                            sizeOptions={props.qtyProcSizeOptions}
                             forming={props.qtyProcForming}
                             setForming={props.setQtyProcForming}
                             customer={props.qtyProcCustomer}
@@ -979,6 +1085,8 @@ export function MixHeader({
     onRefresh,
     year,
     setYear,
+    family,
+    setFamily,
     line,
     setLine,
     cp,
@@ -987,6 +1095,9 @@ export function MixHeader({
     setScope,
     group,
     setGroup,
+    size,
+    setSize,
+    sizeOptions,
     forming,
     setForming,
     customer,
@@ -1003,22 +1114,27 @@ export function MixHeader({
     setCurrentTheme: (t: ThemeName) => void;
     refreshing: boolean;
     onRefresh: () => void;
-    year: QtyProcYearFilter;
-    setYear: (v: QtyProcYearFilter) => void;
+    year: number[];
+    setYear: (v: number[]) => void;
+    family: QtyProcFamily;
+    setFamily: (v: QtyProcFamily) => void;
     line: QtyProcLineFilter;
     setLine: (v: QtyProcLineFilter) => void;
-    cp: QtyProcCpFilter;
-    setCp: (v: QtyProcCpFilter) => void;
+    cp: QtyProcCpFilter[];
+    setCp: (v: QtyProcCpFilter[]) => void;
     scope: QtyProcScope;
     setScope: (v: QtyProcScope) => void;
     group: string[];
     setGroup: (v: string[]) => void;
-    forming: string;
-    setForming: (v: string) => void;
-    customer: string;
-    setCustomer: (v: string) => void;
-    glaze: string;
-    setGlaze: (v: string) => void;
+    size: string;
+    setSize: (v: string) => void;
+    sizeOptions: string[];
+    forming: string[];
+    setForming: (v: string[]) => void;
+    customer: string[];
+    setCustomer: (v: string[]) => void;
+    glaze: string[];
+    setGlaze: (v: string[]) => void;
     groupKeys: string[];
     groupLabels: Record<string, string>;
     formingKeys: string[];
@@ -1035,15 +1151,17 @@ export function MixHeader({
                             <span className="inline-flex h-2 w-2 rounded-full bg-green-500 animate-pulse shrink-0" />
                         )}
                     </h1>
-                    <SegmentedPills
+                    <MixLineToggle
                         theme={theme}
-                        value={qtyProcToneValue(line)}
-                        onChange={(v) => setLine(qtyProcLineFromTone(v))}
-                        options={WW_TONE_OPTIONS}
+                        family={family}
+                        setFamily={setFamily}
+                        line={line}
+                        setLine={setLine}
                         className="hidden lg:flex"
                     />
                 </div>
                 <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                    <QtyProcYearSelect theme={theme} currentTheme={currentTheme} year={year} setYear={setYear} />
                     <QtyProcScopeSwitch theme={theme} value={scope} onChange={setScope} />
                     <button
                         onClick={onRefresh}
@@ -1068,13 +1186,16 @@ export function MixHeader({
                 <QtyProcessFilters
                     theme={theme}
                     currentTheme={currentTheme}
-                    year={year}
-                    setYear={setYear}
+                    family={family}
                     cp={cp}
                     setCp={setCp}
                     scope={scope}
                     group={group}
                     setGroup={setGroup}
+                    size={size}
+                    setSize={setSize}
+                    sizeOptions={sizeOptions}
+                    multiSize
                     forming={forming}
                     setForming={setForming}
                     customer={customer}
@@ -1088,11 +1209,12 @@ export function MixHeader({
                 />
             </div>
             <div className={`lg:hidden border-t ${theme.borderColor} px-3 sm:px-4 pt-2 pb-2`}>
-                <SegmentedPills
+                <MixLineToggle
                     theme={theme}
-                    value={qtyProcToneValue(line)}
-                    onChange={(v) => setLine(qtyProcLineFromTone(v))}
-                    options={WW_TONE_OPTIONS}
+                    family={family}
+                    setFamily={setFamily}
+                    line={line}
+                    setLine={setLine}
                     className="w-full"
                 />
             </div>
@@ -1101,13 +1223,16 @@ export function MixHeader({
                     <QtyProcessFilters
                         theme={theme}
                         currentTheme={currentTheme}
-                        year={year}
-                        setYear={setYear}
+                        family={family}
                         cp={cp}
                         setCp={setCp}
                         scope={scope}
                         group={group}
                         setGroup={setGroup}
+                        size={size}
+                        setSize={setSize}
+                        sizeOptions={sizeOptions}
+                        multiSize
                         forming={forming}
                         setForming={setForming}
                         customer={customer}
