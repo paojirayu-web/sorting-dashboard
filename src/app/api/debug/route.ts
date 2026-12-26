@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { getConnection } from '@/lib/db';
+import { getKilnSortDirectConnection } from '@/lib/db';
+import { resolveProductFilter } from '@/lib/product-filter';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -8,7 +9,8 @@ export async function GET(request: Request) {
         const { searchParams } = new URL(request.url);
         const product = searchParams.get('product') || 'W/W JBSB77,JBSC09/T0040(VB)';
 
-        const pool = await getConnection();
+        const pool = await getKilnSortDirectConnection();
+        const productFilter = await resolveProductFilter(product);
         const debugResults: Record<string, unknown> = {};
 
         // 1) Computed CP test - EXACT same logic as route.ts Query 2
@@ -25,8 +27,8 @@ export async function GET(request: Request) {
                         THEN RTRIM(LTRIM(m_cp)) + ' (Round 1)'
                         ELSE RTRIM(LTRIM(m_cp))
                     END as computed_cp
-                FROM dbo.v_rpt_sort_1
-                WHERE pt_desc1 = N'${product}' AND m_date >= '2025-01-01'
+                FROM dbo.v_rpt_sort
+                WHERE ${productFilter} AND m_date >= '2025-01-01'
             ) as t
             WHERE rsn_desc IS NOT NULL AND rsn_desc != ''
                 AND (sub_typ IS NOT NULL OR rsn_desc LIKE N'%ต้องนำไปพ่น%' OR rsn_desc LIKE N'%ปั่นปาก%')
@@ -55,8 +57,8 @@ export async function GET(request: Request) {
                     MAX(qtycomp) as qtycomp,
                     MAX(qtyscrp) as qtyscrp,
                     MAX(qtyrjct) as qtyrjct
-                FROM dbo.v_rpt_sort_1
-                WHERE pt_desc1 = N'${product}' AND m_date >= '2025-01-01'
+                FROM dbo.v_rpt_sort
+                WHERE ${productFilter} AND m_date >= '2025-01-01'
                 GROUP BY m_doc, m_job, m_date, m_kiln, RTRIM(LTRIM(m_cp))
             ) as unique_jobs
             GROUP BY computed_cp

@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from 'next/server';
 import { isC1SpecialReason } from '@/lib/c1-special-reason';
-import { buildProductFilter } from '@/lib/product-filter';
+import { resolveProductFilter } from '@/lib/product-filter';
 import { querySortSources } from '@/lib/sort-query';
 import { SORT_VIEW_TOKEN, sourcesForProduct } from '@/lib/sort-source';
 import { mapSubTypToBucket } from '@/lib/sub-typ';
@@ -64,7 +64,7 @@ export async function GET(request: Request) {
         // Actually, the requirement asks for monthly aggregate.
         // Let's use a CTE or subquery to normalize the data first.
 
-        const productFilter = buildProductFilter(product);
+        const productFilter = await resolveProductFilter(product);
         const sources = sourcesForProduct(product);
 
         const baseQuery = `

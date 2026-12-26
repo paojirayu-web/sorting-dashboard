@@ -229,5 +229,5 @@ export function productMatchesSearch(
 }
 
 export function viewForSource(source: SortSourceId): string {
-    return source === 'sdb' ? SDB_VIEW : KILNDB_VIEW;
+    return source === 'sdb' ? SDB_VIEW : KILNDB_DIRECT_VIEW;
 }

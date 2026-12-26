@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { resolveProductFilter } from '@/lib/product-filter';
 import { querySortSources } from '@/lib/sort-query';
 import { SORT_VIEW_TOKEN, sourcesForProduct } from '@/lib/sort-source';
 
@@ -35,6 +36,7 @@ export async function GET(request: Request) {
         const cpCondition = mcpFilter && mcpFilter !== 'ALL'
             ? `AND UPPER(RTRIM(LTRIM(m_cp))) = '${mcpFilter.toUpperCase().replace(/'/g, "''")}'`
             : '';
+        const productFilter = await resolveProductFilter(product);
 
         const [logResult, cpOptionsResult] = await Promise.all([
             querySortSources<Record<string, unknown>>(`
@@ -49,14 +51,14 @@ export async function GET(request: Request) {
                 MAX(qtyscrp) as qtyscrp,
                 MAX(qtyrjct) as qtyrjct
             FROM ${SORT_VIEW_TOKEN}
-            WHERE pt_desc1 = N'${product}' ${dateFilter} ${cpCondition}
+            WHERE ${productFilter} ${dateFilter} ${cpCondition}
             GROUP BY m_date, m_doc, m_job, m_kiln, UPPER(RTRIM(LTRIM(m_cp)))
             ORDER BY m_date DESC, m_doc DESC
         `, { sources, required: true }),
             querySortSources<{ m_cp: string }>(`
             SELECT DISTINCT UPPER(RTRIM(LTRIM(m_cp))) as m_cp
             FROM ${SORT_VIEW_TOKEN}
-            WHERE pt_desc1 = N'${product}' ${dateFilter}
+            WHERE ${productFilter} ${dateFilter}
             ORDER BY m_cp
         `, { sources }),
         ]);

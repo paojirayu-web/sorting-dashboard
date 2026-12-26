@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { C1_SPECIAL_REASON_SQL } from '@/lib/c1-special-reason';
-import { buildProductFilter } from '@/lib/product-filter';
+import { resolveProductFilter } from '@/lib/product-filter';
 import { querySortSources } from '@/lib/sort-query';
 import { isValidCategory, SORT_VIEW_TOKEN, sourcesForCategory, sourcesForProduct } from '@/lib/sort-source';
 import { sqlNString } from '@/lib/sql-params';
@@ -81,7 +81,7 @@ export async function GET(request: Request) {
         const category = isValidCategory(categoryParam) ? categoryParam : 'ALL';
 
         if (startDateParam && endDateParam && productParam) {
-            const productFilter = buildProductFilter(productParam);
+            const productFilter = await resolveProductFilter(productParam);
             const sources = sourcesForProduct(productParam);
             const dateSql = dateRangeSql(startDateParam, endDateParam);
 

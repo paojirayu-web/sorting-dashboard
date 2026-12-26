@@ -1,4 +1,4 @@
-import { buildProductFilter } from '@/lib/product-filter';
+import { resolveProductFilter } from '@/lib/product-filter';
 import { PRODUCT_LIST_LOOKBACK_YEARS } from '@/lib/product-list';
 import { querySortSources, type SortQueryBind } from '@/lib/sort-query';
 import { bindIsoDate } from '@/lib/sql-params';
@@ -67,7 +67,7 @@ export async function queryProductDateRange(
 ): Promise<ProductDateRange> {
     const lookbackStart = getAnalysisLookbackStartDate(lookbackYears);
     const lookbackEnd = getTodayDateString();
-    const productFilter = buildProductFilter(product);
+    const productFilter = await resolveProductFilter(product);
     const unitSql = buildUnitFilterSql(unitFilter, 'WW');
     const sources = sourcesForProduct(product);
     const bindLookback: SortQueryBind = (req) => {

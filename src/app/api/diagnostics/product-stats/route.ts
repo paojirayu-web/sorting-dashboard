@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from 'next/server';
-import { getConnection } from '@/lib/db';
-import { buildProductFilter } from '@/lib/product-filter';
+import { getKilnSortDirectConnection } from '@/lib/db';
+import { resolveProductFilter } from '@/lib/product-filter';
 
 type StepResult = {
     name: string;
@@ -41,8 +41,8 @@ export async function GET(request: Request) {
         );
     }
 
-    const pool = await getConnection();
-    const productFilter = buildProductFilter(product);
+    const pool = await getKilnSortDirectConnection();
+    const productFilter = await resolveProductFilter(product);
     const dateFilter = `AND m_date >= '${startDate}' AND m_date <= '${endDate}'`;
     const whereClause = `${productFilter} ${dateFilter}`;
     const steps: StepResult[] = [];
@@ -51,7 +51,7 @@ export async function GET(request: Request) {
         'sql_count_filtered_rows',
         () => pool.request().query(`
             SELECT COUNT_BIG(*) AS filteredRows
-            FROM dbo.v_rpt_sort_1 WITH (NOLOCK)
+            FROM dbo.v_rpt_sort WITH (NOLOCK)
             WHERE ${whereClause}
             OPTION (RECOMPILE)
         `),
@@ -64,7 +64,7 @@ export async function GET(request: Request) {
             SELECT COUNT_BIG(*) AS groupedJobs
             FROM (
                 SELECT m_doc, m_job, CAST(m_date AS date) AS m_date, m_kiln, UPPER(RTRIM(LTRIM(m_cp))) AS m_cp
-                FROM dbo.v_rpt_sort_1 WITH (NOLOCK)
+                FROM dbo.v_rpt_sort WITH (NOLOCK)
                 WHERE ${whereClause}
                 GROUP BY m_doc, m_job, CAST(m_date AS date), m_kiln, UPPER(RTRIM(LTRIM(m_cp)))
             ) AS grouped
@@ -77,7 +77,7 @@ export async function GET(request: Request) {
         'sql_count_reason_rows',
         () => pool.request().query(`
             SELECT COUNT_BIG(*) AS reasonRows
-            FROM dbo.v_rpt_sort_1 WITH (NOLOCK)
+            FROM dbo.v_rpt_sort WITH (NOLOCK)
             WHERE ${whereClause}
                 AND rsn_desc IS NOT NULL
                 AND RTRIM(LTRIM(rsn_desc)) != ''
@@ -110,7 +110,7 @@ export async function GET(request: Request) {
                     MAX(qtycomp) AS qtycomp,
                     MAX(qtyscrp) AS qtyscrp,
                     MAX(qtyrjct) AS qtyrjct
-                FROM dbo.v_rpt_sort_1 WITH (NOLOCK)
+                FROM dbo.v_rpt_sort WITH (NOLOCK)
                 WHERE ${whereClause}
                 GROUP BY m_doc, m_job, m_date, m_kiln, UPPER(RTRIM(LTRIM(m_cp)))
             ) AS unique_jobs
@@ -137,7 +137,7 @@ export async function GET(request: Request) {
                         END
                         ELSE UPPER(RTRIM(LTRIM(m_cp)))
                     END AS computed_cp
-                FROM dbo.v_rpt_sort_1 WITH (NOLOCK)
+                FROM dbo.v_rpt_sort WITH (NOLOCK)
                 WHERE ${whereClause}
             ) AS t
             WHERE rsn_desc IS NOT NULL AND rsn_desc != ''
@@ -152,7 +152,7 @@ export async function GET(request: Request) {
         'sql_info_lookup',
         () => pool.request().query(`
             SELECT TOP 1 pt_desc1, pt_desc2, m_part
-            FROM dbo.v_rpt_sort_1 WITH (NOLOCK)
+            FROM dbo.v_rpt_sort WITH (NOLOCK)
             WHERE ${productFilter}
             OPTION (RECOMPILE)
         `),
@@ -170,7 +170,7 @@ export async function GET(request: Request) {
                     qtyp, qtycomp, qtyscrp, qtyrjct,
                     sub_typ, sub_qty, rsn_desc,
                     pt_desc1, pt_desc2, m_part
-                FROM dbo.v_rpt_sort_1 WITH (NOLOCK)
+                FROM dbo.v_rpt_sort WITH (NOLOCK)
                 WHERE ${whereClause}
                 OPTION (RECOMPILE)
             `);

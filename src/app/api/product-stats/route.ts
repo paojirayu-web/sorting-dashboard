@@ -5,7 +5,7 @@ import {
     ANALYSIS_AUTO_LOOKBACK_YEARS,
     queryProductDateRange,
 } from '@/lib/analysis-date-range';
-import { buildProductFilter } from '@/lib/product-filter';
+import { resolveProductFilter } from '@/lib/product-filter';
 import { querySortSources } from '@/lib/sort-query';
 import { SORT_VIEW_TOKEN, sourcesForProduct } from '@/lib/sort-source';
 import { mapSubTypToBucket } from '@/lib/sub-typ';
@@ -72,7 +72,7 @@ export async function GET(request: Request) {
         }
 
         const dateFilter = `AND m_date >= '${startDate}' AND m_date < DATEADD(day, 1, '${endDate}')`;
-        const productFilter = buildProductFilter(product);
+        const productFilter = await resolveProductFilter(product);
         const sources = sourcesForProduct(product);
 
         const tSql = Date.now();

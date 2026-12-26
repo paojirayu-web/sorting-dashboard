@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { sql } from '@/lib/db';
-import { buildProductFilter } from '@/lib/product-filter';
+import { resolveProductFilter } from '@/lib/product-filter';
 import { querySortSources } from '@/lib/sort-query';
 import { SORT_VIEW_TOKEN, sourcesForProduct } from '@/lib/sort-source';
 import { SCRAP_SUB_TYP_SQL_IN } from '@/lib/sub-typ';
@@ -43,7 +43,7 @@ export async function GET(request: Request) {
         }
 
         const selectedReasonDesc = rsnDesc.trim();
-        const productFilter = buildProductFilter(product);
+        const productFilter = await resolveProductFilter(product);
         const unitSql = buildUnitFilterSql(parseUnitFilterParam(searchParams.get('unit')), 'WW');
 
         // Match product-stats date predicate style for stable SQL plans.

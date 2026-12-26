@@ -108,8 +108,8 @@ export function isKilnSortDirectEnabled(): boolean {
 }
 
 /**
- * WW / DW Inglaze live on Db_Sorting (192.168.2.19). kilndb.v_rpt_sort_1 is only a
- * linked-server wrapper — querying it pulls the year across LS_SORTING.
+ * WW / DW Inglaze live on Db_Sorting (192.168.2.31). Dashboard queries this
+ * database directly instead of the kilndb linked view.
  */
 export async function getKilnSortDirectConnection() {
     return connectPool(
@@ -122,9 +122,9 @@ export async function getKilnSortDirectConnection() {
             g._sortKilnDirectPoolPromise = promise;
         },
         makeConfig({
-            user: process.env.DB_KILN_SORT_USER || process.env.DB_SDB_USER || process.env.DB_USER || 'sa',
-            password: process.env.DB_KILN_SORT_PASSWORD ?? process.env.DB_SDB_PASSWORD ?? '',
-            server: process.env.DB_KILN_SORT_SERVER || process.env.DB_SDB_SERVER || '192.168.2.19',
+            user: process.env.DB_KILN_SORT_USER || process.env.DB_USER || 'sa',
+            password: process.env.DB_KILN_SORT_PASSWORD ?? process.env.DB_PASSWORD ?? '',
+            server: process.env.DB_KILN_SORT_SERVER || '192.168.2.31',
             database: process.env.DB_KILN_SORT_NAME || 'Db_Sorting',
         }),
         'Db_Sorting',
@@ -149,15 +149,15 @@ export async function getSdbConnection() {
         },
         makeConfig({
             user: process.env.DB_SDB_USER || process.env.DB_USER || 'sa',
-            password: process.env.DB_SDB_PASSWORD ?? '',
-            server: process.env.DB_SDB_SERVER || '192.168.2.19',
+            password: process.env.DB_SDB_PASSWORD ?? process.env.DB_PASSWORD ?? '',
+            server: process.env.DB_SDB_SERVER || '192.168.2.31',
             database: process.env.DB_SDB_NAME || 'Db_Sorting_SDB',
         }),
         'Db_Sorting_SDB',
     );
 }
 
-/** Item groups live on Db_glaze (same host as Db_Sorting). */
+/** Item groups live on Db_glaze at 192.168.2.19. */
 export async function getGlazeConnection() {
     return connectPool(
         () => g._sortGlazePool,
@@ -169,9 +169,9 @@ export async function getGlazeConnection() {
             g._sortGlazePoolPromise = promise;
         },
         makeConfig({
-            user: process.env.DB_GLAZE_USER || process.env.DB_KILN_SORT_USER || process.env.DB_SDB_USER || process.env.DB_USER || 'sa',
-            password: process.env.DB_GLAZE_PASSWORD ?? process.env.DB_KILN_SORT_PASSWORD ?? process.env.DB_SDB_PASSWORD ?? '',
-            server: process.env.DB_GLAZE_SERVER || process.env.DB_KILN_SORT_SERVER || process.env.DB_SDB_SERVER || '192.168.2.19',
+            user: process.env.DB_GLAZE_USER || 'sa',
+            password: process.env.DB_GLAZE_PASSWORD ?? '',
+            server: process.env.DB_GLAZE_SERVER || '192.168.2.19',
             database: process.env.DB_GLAZE_NAME || 'Db_glaze',
         }),
         'Db_glaze',
